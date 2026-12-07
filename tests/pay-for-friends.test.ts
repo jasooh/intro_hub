@@ -345,4 +345,106 @@ describe("with Bring a Friend", () => {
     expect(await priced(ra)).toMatchObject(half);
     expect(await reg(rb)).toMatchObject({ status: "cancelled", paid_cents: 750, refund_owed: true, covered_by: ra });
   });
+
+  it("moves the regular's banked credit onto a friend they're covering, instead of refunding it", async () => {
+    const { sid, a, b, ra, rb } = await regularAndFirstTimer();
+    await payGroup(ra, 1500);
+    await bring(b, rb, ra);
+    expect(await priced(ra)).toMatchObject({ amount_cents: 750, paid_cents: 1500, refund_owed: true });
+
+    const c = await createUser(db, "Casey");
+    const rc = await signUp(c, sid); // owes the full 1500, no discount
+    await cover(a, ra, [rc]);
+
+    expect(await priced(ra)).toMatchObject({ amount_cents: 750, paid_cents: 750, refund_owed: false });
+    expect(await reg(rc)).toMatchObject({ status: "pending_payment", paid_cents: 750, covered_by: ra });
+  });
+
+  it("confirms a friend outright when the credit exactly covers what they owe", async () => {
+    const { sid, a, b, ra, rb } = await regularAndFirstTimer();
+    await payGroup(ra, 1500);
+    await bring(b, rb, ra);
+
+    const c = await createUser(db, "Casey");
+    const rc = await signUp(c, sid);
+    await db.query(`update public.registrations set amount_cents = 750 where id = $1`, [rc]);
+    await cover(a, ra, [rc]);
+
+    expect(await priced(ra)).toMatchObject({ amount_cents: 750, paid_cents: 750, refund_owed: false });
+    expect(await reg(rc)).toMatchObject({ status: "confirmed", paid_cents: 750, covered_by: ra });
+  });
+
+  it("the tick settles credit that shows up after the friend was already covered", async () => {
+    const { sid, a, b, ra, rb } = await regularAndFirstTimer();
+    const c = await createUser(db, "Casey");
+    const rc = await signUp(c, sid);
+    await cover(a, ra, [rc]); // no credit yet, nothing to settle
+    await payGroup(ra, 1500);
+    await bring(b, rb, ra); // now overpaid, but nobody re-ran the picker
+    expect((await reg(rc)).paid_cents).toBe(0);
+
+    await asService(db, `select public.run_tick()`);
+
+    expect(await priced(ra)).toMatchObject({ amount_cents: 750, paid_cents: 750, refund_owed: false });
+    expect((await reg(rc)).paid_cents).toBe(750);
+  });
+
+  it("splits credit across more than one friend, first-covered first", async () => {
+    const { sid, a, b, ra, rb } = await regularAndFirstTimer();
+    await payGroup(ra, 1500);
+    await bring(b, rb, ra); // A: 750 credit
+
+    const c = await createUser(db, "Casey");
+    const rc = await signUp(c, sid); // owes 1500
+    const d = await createUser(db, "Dana");
+    const rd = await signUp(d, sid); // owes 1500
+    await cover(a, ra, [rc, rd]);
+
+    expect((await reg(rc)).paid_cents).toBe(750); // covered first (signed up first)
+    expect((await reg(rd)).paid_cents).toBe(0);
+    expect((await priced(ra)).refund_owed).toBe(false);
+  });
+
+  it("pulls credit from more than one of the payer's payments when needed", async () => {
+    const { sid, a, b, ra, rb } = await regularAndFirstTimer();
+    await payGroup(ra, 400);
+    await payGroup(ra, 1100); // two payments; neither alone covers the 750 share below
+    await bring(b, rb, ra); // A: amount 750, paid 1500, 750 credit spread across 2 rows
+
+    const c = await createUser(db, "Casey");
+    const rc = await signUp(c, sid);
+    await cover(a, ra, [rc]);
+
+    expect((await reg(rc)).paid_cents).toBe(750);
+    const splitsForC = (
+      await db.query<{ split_from: string; amount_cents: number }>(
+        `select split_from, amount_cents from public.payments where registration_id = $1 order by amount_cents`,
+        [rc],
+      )
+    ).rows;
+    expect(splitsForC).toEqual([
+      { split_from: expect.any(String), amount_cents: 350 },
+      { split_from: expect.any(String), amount_cents: 400 },
+    ]);
+    expect(new Set(splitsForC.map((r) => r.split_from)).size).toBe(2);
+    expect((await priced(ra)).refund_owed).toBe(false);
+  });
+
+  it("only takes what a partly-paid friend still owes, leaving the rest as the payer's refund", async () => {
+    const { sid, a, b, ra, rb } = await regularAndFirstTimer();
+    await payGroup(ra, 1500);
+    await bring(b, rb, ra); // A: 750 credit
+
+    const c = await createUser(db, "Casey");
+    const rc = await signUp(c, sid); // owes 1500
+    await db.query(
+      `insert into public.payments (gmail_message_id, sender_name, amount_cents, registration_id)
+       values (gen_random_uuid()::text, 'Casey', 1400, $1)`,
+      [rc],
+    ); // Casey already sent 1400 of their own; 100 left
+    await cover(a, ra, [rc]);
+
+    expect((await reg(rc)).paid_cents).toBe(1500); // 1400 of their own + the 100 still owed
+    expect(await priced(ra)).toMatchObject({ paid_cents: 1400, refund_owed: true }); // only 100 of the 750 credit was used
+  });
 });

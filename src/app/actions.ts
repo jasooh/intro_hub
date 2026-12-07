@@ -363,11 +363,12 @@ export async function setCoveredSignups(registrationId: string, sessionId: strin
   const me = await requireProfile(path);
   await playerLimit(me.id, path);
   const supabase = await createClient();
-  const { error } = await supabase.rpc("set_covered_signups", {
+  const { data, error } = await supabase.rpc("set_covered_signups", {
     p_registration_id: registrationId,
     p_targets: friendIds(formData),
   });
   if (error) redirect(`${path}?error=${encodeURIComponent(friendly(error.message))}`);
+  after(() => dispatchEvents(parseEvents(data)));
   revalidateCover(sessionId);
   await flash("success", "Saved who you're paying for");
 }
