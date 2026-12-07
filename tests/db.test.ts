@@ -691,6 +691,23 @@ describe("team requests", () => {
     await expect(setRequests(c, rcInstr, [ra])).rejects.toThrow(/teammate_unavailable/);
   });
 
+  it("lets a Drop-in only sign-up be requested, and request teammates itself", async () => {
+    const sid = await createSession(db, { capacity: 10, instructionalPriceCents: 500 });
+    await db.query(`update public.sessions set dropin_price_cents = 800 where id = $1`, [sid]);
+    const [a, b, c] = await Promise.all(["A", "B", "C"].map((n) => createUser(db, n)));
+    const ra = await signUp(a, sid, "full");
+    const rb = await signUp(b, sid, "dropin");
+    const rc = await signUp(c, sid, "dropin");
+
+    // A Full sign-up can request a Drop-in only teammate.
+    await setRequests(a, ra, [rb]);
+    expect(await requestsOf(ra)).toEqual([rb]);
+
+    // A Drop-in only sign-up can request teammates itself, Full or Drop-in only.
+    await setRequests(b, rb, [ra, rc]);
+    expect(await requestsOf(rb)).toEqual([ra, rc].sort());
+  });
+
   it("players only see their own requests; hosts see all; rows go when a sign-up is deleted", async () => {
     const sid = await createSession(db);
     const [a, b] = await Promise.all(["A", "B"].map((n) => createUser(db, n)));
@@ -1280,6 +1297,19 @@ describe("bring a friend", () => {
     expect((await row(r)).status).toBe("confirmed");
     await asUser(db, friend, `select public.cancel_registration($1)`, [f]);
     expect(await row(r)).toMatchObject({ status: "confirmed", amount_cents: 750 });
+  });
+
+  it("a regular who already paid full loses the discount and the refund flag when the friend cancels", async () => {
+    const sid = await createSession(db, { priceCents: 1500 });
+    const [regular, friend] = [await createUser(db, "Regular"), await createUser(db, "Friend")];
+    const r = await signUp(regular, sid);
+    await pay(r, 1500);
+    const f = await signUp(friend, sid);
+    await link(friend, f, r);
+    expect(await row(r)).toMatchObject({ status: "confirmed", amount_cents: 750, friend_discount: true, refund_owed: true });
+
+    await asUser(db, friend, `select public.cancel_registration($1)`, [f]);
+    expect(await row(r)).toMatchObject({ status: "confirmed", amount_cents: 1500, friend_discount: false, refund_owed: false });
   });
 
   it("a host can remove the discount", async () => {
