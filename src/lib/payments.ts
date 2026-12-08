@@ -2,13 +2,14 @@ import { extractRefCode } from "@/lib/matcher";
 import type { Payment, RegistrationStatus } from "@/lib/types";
 
 /** How a payment came to be recorded. */
-export type PaymentMethod = "ref" | "name_amount" | "assigned" | "manual" | "unmatched" | "dismissed" | "reversed";
+export type PaymentMethod = "ref" | "name_amount" | "assigned" | "manual" | "friend_credit" | "unmatched" | "dismissed" | "reversed";
 
 export const METHOD_LABELS: Record<PaymentMethod, string> = {
   ref: "Ref code",
   name_amount: "Name + amount",
   assigned: "Assigned by host",
   manual: "Marked paid",
+  friend_credit: "Friend's credit",
   unmatched: "Unmatched",
   dismissed: "Dismissed",
   reversed: "Cancelled by sender",
@@ -21,6 +22,7 @@ export function paymentMethod(
   if (!p.registration_id) return p.dismissed ? "dismissed" : "unmatched";
   if (p.matched_by === "ref") return "ref";
   if (p.matched_by === "name_amount") return "name_amount";
+  if (p.matched_by === "friend_credit") return "friend_credit";
   // Admin-matched: a real e-Transfer the host linked by hand, or a manual "Mark paid" with no email.
   return p.gmail_message_id ? "assigned" : "manual";
 }

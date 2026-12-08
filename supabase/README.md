@@ -55,7 +55,7 @@ Open the file listed for the current version; older copies in earlier migrations
 | `_reset_hold_nudge` | `20261031000000_host_tools.sql` | 1 |
 | `_reverse_payment` | `20261203000001_pay_for_friends_fixes.sql` | 3 |
 | `_set_avatar_url` | `20261127000000_photo_avatars.sql` | 2 |
-| `_settle_cover_credit` | `20261213000000_settle_cover_credit.sql` | 1 |
+| `_settle_cover_credit` | `20261213000001_cover_credit_fixes.sql` | 2 |
 | `_signup_price` | `20261101000000_signup_options.sql` | 2 |
 | `_spots_used` | `20261101000000_signup_options.sql` | 2 |
 | `_sync_holds_to_session` | `20261019000000_holds_follow_session.sql` | 1 |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alreadyMarkedPaid, paymentMatches, paymentMethod, paymentStatus } from "@/lib/payments";
+import { alreadyMarkedPaid, METHOD_LABELS, paymentMatches, paymentMethod, paymentStatus } from "@/lib/payments";
 
 const base = { registration_id: "r", matched_by: null, gmail_message_id: "g", dismissed: false, reversed_at: null } as const;
 
@@ -12,6 +12,7 @@ describe("paymentMethod", () => {
     [{ ...base, matched_by: "admin" }, "assigned"],
     [{ ...base, matched_by: "admin", gmail_message_id: null }, "manual"],
     [{ ...base, matched_by: "ref", reversed_at: "2026-10-20T00:00:00Z" }, "reversed"],
+    [{ ...base, matched_by: "friend_credit", gmail_message_id: null }, "friend_credit"],
   ] as const)("%o -> %s", (p, expected) => {
     expect(paymentMethod(p)).toBe(expected);
   });
@@ -21,6 +22,11 @@ describe("paymentMethod", () => {
     expect(paymentStatus("dismissed")).toBe("dismissed");
     expect(paymentStatus("manual")).toBe("matched");
     expect(paymentStatus("reversed")).toBe("cancelled");
+    expect(paymentStatus("friend_credit")).toBe("matched");
+  });
+
+  it("has a label for a friend's credit, not the raw column value", () => {
+    expect(METHOD_LABELS.friend_credit).toBe("Friend's credit");
   });
 });
 

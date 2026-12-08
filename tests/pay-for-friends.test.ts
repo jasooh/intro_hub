@@ -447,4 +447,108 @@ describe("with Bring a Friend", () => {
     expect((await reg(rc)).paid_cents).toBe(1500); // 1400 of their own + the 100 still owed
     expect(await priced(ra)).toMatchObject({ paid_cents: 1400, refund_owed: true }); // only 100 of the 750 credit was used
   });
+
+  it("doesn't settle credit, or touch refund_owed, once the session is over", async () => {
+    const sid = await createSession(db);
+    await db.query(`update public.sessions set deposit_cents = 1000 where id = $1`, [sid]);
+    const host = await createUser(db, "Host", { admin: true });
+    const a = await createUser(db, "Alex");
+    const ra = await signUp(a, sid);
+    const p1 = await db.query<{ id: string }>(`insert into public.payments (sender_name, amount_cents) values ('Alex', 1000) returning id`);
+    await asService(db, `select public.ingest_apply_payment($1, $2, 'ref')`, [p1.rows[0].id, ra]);
+    expect(await reg(ra)).toMatchObject({ status: "confirmed", refund_owed: false });
+
+    // A host adds a guest who hasn't paid (no hold, so it never auto-expires); Alex covers them.
+    await asUser(db, host, `select public.admin_add_player($1, null, 'Guest', null, 'full', false)`, [sid]);
+    const guestReg = (
+      await db.query<{ id: string }>(
+        `select id from public.registrations where session_id = $1 and status = 'pending_payment' order by created_at desc limit 1`,
+        [sid],
+      )
+    ).rows[0].id;
+    await cover(a, ra, [guestReg]); // no credit yet, nothing to settle
+
+    // The session ends; the tick releases Alex's deposit.
+    await db.query(`update public.sessions set starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour' where id = $1`, [
+      sid,
+    ]);
+    await asService(db, `select public.run_tick()`);
+    expect((await reg(ra)).refund_owed).toBe(true);
+
+    // A late duplicate e-Transfer for the deposit arrives unmatched; a host
+    // assigns it to Alex's (already-confirmed) sign-up after the fact,
+    // banking an unrelated credit on an already-ended session.
+    const p2 = await db.query<{ id: string }>(`insert into public.payments (sender_name, amount_cents) values ('Alex', 1000) returning id`);
+    await asUser(db, host, `select public.admin_assign_payment($1, $2)`, [p2.rows[0].id, ra]);
+    expect((await reg(ra)).refund_owed).toBe(true);
+
+    // The next tick must not move that credit onto the guest or reset the
+    // deposit refund flag -- settling is a before-the-session feature.
+    await asService(db, `select public.run_tick()`);
+    expect((await reg(ra)).refund_owed).toBe(true);
+    expect((await reg(guestReg)).paid_cents).toBe(0);
+  });
+
+  it("chains a credit split back to the root payment, not just its immediate parent", async () => {
+    const { sid, a, b, ra, rb } = await regularAndFirstTimer();
+    await cover(a, ra, [rb]); // X covers Y
+
+    // X's transfer only partly pays Y (short on purpose): A owes 1500, so a
+    // 1900 transfer leaves exactly 400 over for Y, who stays pending_payment.
+    const root = await db.query<{ id: string }>(`insert into public.payments (sender_name, amount_cents) values ('Alex', 1900) returning id`);
+    await asService(db, `select public.ingest_apply_group_payment($1, $2, 'ref')`, [root.rows[0].id, ra]);
+    expect(await reg(rb)).toMatchObject({ status: "pending_payment", paid_cents: 400, covered_by: ra });
+    const rbFirstSplit = (
+      await db.query<{ id: string }>(`select id from public.payments where registration_id = $1 and split_from = $2`, [rb, root.rows[0].id])
+    ).rows[0].id;
+
+    // Y's cover link clears while still pending, so Y can pay the rest and later cover someone else.
+    await asUser(db, b, `select public.decline_cover($1)`, [rb]);
+    const own = await db.query<{ id: string }>(`insert into public.payments (sender_name, amount_cents) values ('Blake', 1100) returning id`);
+    await asService(db, `select public.ingest_apply_payment($1, $2, 'ref')`, [own.rows[0].id, rb]);
+    expect(await reg(rb)).toMatchObject({ status: "confirmed", paid_cents: 1500, covered_by: null });
+
+    // A Bring a Friend discount lands on Y after the fact, banking a credit
+    // whose first source (by created_at) is that split, not a root payment.
+    // (A buddy must itself not be a first-timer -- Y already played, unlike X's friend B.)
+    await db.query(`update public.profiles set attended_before = true where id = $1`, [b]);
+    const c = await createUser(db, "Casey");
+    const rc = await signUp(c, sid);
+    await bring(c, rc, rb);
+    expect(await priced(rb)).toMatchObject({ amount_cents: 750, paid_cents: 1500, refund_owed: true });
+
+    const d = await createUser(db, "Dana");
+    const rd = await signUp(d, sid);
+    await cover(b, rb, [rd]);
+
+    const rdSplits = (
+      await db.query<{ split_from: string; amount_cents: number }>(
+        `select split_from, amount_cents from public.payments where registration_id = $1 order by amount_cents`,
+        [rd],
+      )
+    ).rows;
+    expect(rdSplits).toEqual([
+      { split_from: own.rows[0].id, amount_cents: 350 },
+      { split_from: root.rows[0].id, amount_cents: 400 },
+    ]);
+    expect(rdSplits.map((r) => r.split_from)).not.toContain(rbFirstSplit);
+  });
+
+  it("returns one event per settled friend, not one per source payment it drew from", async () => {
+    const { sid, a, b, ra, rb } = await regularAndFirstTimer();
+    await payGroup(ra, 400);
+    await payGroup(ra, 1100); // two payments, so the friend's share below draws from both
+    await bring(b, rb, ra);
+
+    const c = await createUser(db, "Casey");
+    const rc = await signUp(c, sid);
+    const res = await asUser<{ events: { event: string; registration_id: string; payment_id?: string }[] }>(
+      db,
+      a,
+      `select public.set_covered_signups($1, $2::uuid[]) as events`,
+      [ra, [rc]],
+    );
+    const forC = res.rows[0].events.filter((e) => e.registration_id === rc);
+    expect(forC).toHaveLength(1);
+  });
 });
