@@ -50,11 +50,12 @@ Open the file listed for the current version; older copies in earlier migrations
 | `_received_cents` | `20261203000000_pay_for_friends.sql` | 1 |
 | `_refunded_cents` | `20261113000000_stats.sql` | 1 |
 | `_release_covered` | `20261203000000_pay_for_friends.sql` | 1 |
-| `_release_regular` | `20261101000000_signup_options.sql` | 2 |
+| `_release_regular` | `20261211000001_release_regular_already_paid_full.sql` | 3 |
 | `_reprice` | `20261028000000_bring_a_friend_and_deposits.sql` | 1 |
 | `_reset_hold_nudge` | `20261031000000_host_tools.sql` | 1 |
 | `_reverse_payment` | `20261203000001_pay_for_friends_fixes.sql` | 3 |
 | `_set_avatar_url` | `20261127000000_photo_avatars.sql` | 2 |
+| `_settle_cover_credit` | `20261213000001_cover_credit_fixes.sql` | 2 |
 | `_signup_price` | `20261101000000_signup_options.sql` | 2 |
 | `_spots_used` | `20261101000000_signup_options.sql` | 2 |
 | `_sync_holds_to_session` | `20261019000000_holds_follow_session.sql` | 1 |
@@ -117,7 +118,7 @@ Open the file listed for the current version; older copies in earlier migrations
 | `register_for_session` | `20261101000000_signup_options.sql` | 6 |
 | `run_tick` | `20261113000000_stats.sql` | 7 |
 | `set_brought_by` | `20261101000000_signup_options.sql` | 2 |
-| `set_covered_signups` | `20261203000000_pay_for_friends.sql` | 1 |
+| `set_covered_signups` | `20261213000000_settle_cover_credit.sql` | 2 |
 | `set_team_requests` | `20261212000000_team_requests_dropin.sql` | 2 |
 | `touch_registration` | `20261012000000_init.sql` | 1 |
 | `unread_message_count` | `20261128000000_messages.sql` | 1 |

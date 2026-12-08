@@ -224,7 +224,7 @@ export type Payment = {
   memo: string | null;
   received_at: string;
   registration_id: string | null;
-  matched_by: "ref" | "name_amount" | "admin" | null;
+  matched_by: "ref" | "name_amount" | "admin" | "friend_credit" | null;
   matched_at: string | null;
   note: string | null;
   dismissed: boolean;

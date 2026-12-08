@@ -592,7 +592,11 @@ function PlayerRow({
   const payment = reg.payments[0];
   const paid = payment
     ? `${formatMoney(payment.amount_cents)} · ${
-        payment.matched_by === "admin" ? "marked paid by host" : `from ${payment.sender_name ?? "?"} (matched by ${payment.matched_by})`
+        payment.matched_by === "admin"
+          ? "marked paid by host"
+          : payment.matched_by === "friend_credit"
+            ? "covered by a friend's credit"
+            : `from ${payment.sender_name ?? "?"} (matched by ${payment.matched_by})`
       }`
     : null;
   return (

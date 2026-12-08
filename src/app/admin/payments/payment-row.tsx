@@ -22,6 +22,7 @@ const METHOD_MARK: Record<PaymentMethod, { tone: Tone; glyph: string }> = {
   name_amount: { tone: "ok", glyph: "◐" },
   assigned: { tone: "mat", glyph: "★" },
   manual: { tone: "line", glyph: "✎" },
+  friend_credit: { tone: "mat", glyph: "→" },
   unmatched: { tone: "warn", glyph: "!" },
   dismissed: { tone: "muted", glyph: "✕" },
   reversed: { tone: "bad", glyph: "↩" },
